@@ -997,7 +997,13 @@ export function App() {
                   void enableWfpService()
                     .then((m) => setWfpMsg(m))
                     .catch((e) =>
-                      setWfpMsg(e instanceof Error ? e.message : "Échec de l’activation WFP.")
+                      setWfpMsg(
+                        typeof e === "string"
+                          ? e
+                          : e instanceof Error
+                            ? e.message
+                            : "Échec de l’activation WFP."
+                      )
                     );
                 }}
               >

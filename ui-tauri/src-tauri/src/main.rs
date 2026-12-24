@@ -84,18 +84,15 @@ fn lw_enable_wfp_service() -> Result<String, String> {
         .find(|p| p.exists())
         .ok_or("core-daemon.exe introuvable")?;
 
-        let script = [
-            exe_dir.join("install-service.ps1"),
-            exe_dir.join("../../../scripts/install-service.ps1"),
-        ]
-        .into_iter()
-        .find(|p| p.exists())
-        .ok_or("install-service.ps1 introuvable")?;
-
+        let bin_str = daemon_bin.to_string_lossy().replace('\'', "''");
         let ps_cmd = format!(
-            "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \"{}\" -BinaryPath \"{}\"'",
-            script.to_string_lossy(),
-            daemon_bin.to_string_lossy()
+            "$inner = \"sc.exe stop LucidWallDaemon 2>$null | Out-Null; \
+             sc.exe delete LucidWallDaemon 2>$null | Out-Null; \
+             Start-Sleep -Milliseconds 400; \
+             sc.exe create LucidWallDaemon binPath= '`\"{bin_str}`\" --wfp' start= auto DisplayName= 'LucidWall Firewall Daemon'; \
+             sc.exe failure LucidWallDaemon reset= 60 actions= restart/3000/restart/5000/''; \
+             sc.exe start LucidWallDaemon\"; \
+             Start-Process powershell -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-Command',$inner)"
         );
 
         let status = Command::new("powershell")
