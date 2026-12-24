@@ -35,6 +35,15 @@ pub fn assess_risk(
     is_protected_system_path: bool,
     is_first_seen: bool,
 ) -> RiskAssessment {
+    // Allowlist OS stricte : les binaires Windows System32/SysWOW64 signés ne déclenchent
+    // pas de faux positifs "À vérifier".
+    if is_protected_system_path && matches!(signature, SignatureStatus::Verified { .. }) {
+        return RiskAssessment {
+            score: 0,
+            reasons: vec!["Binaire système Windows vérifié".to_string()],
+        };
+    }
+
     let mut score: u8 = 0;
     let mut reasons = Vec::new();
 

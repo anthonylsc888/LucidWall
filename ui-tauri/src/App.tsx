@@ -1,4 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./components/ui/Dialog";
 import { Select } from "./components/ui/Select";
 import { Skeleton } from "./components/ui/Skeleton";
 import { Switch } from "./components/ui/Switch";
@@ -133,6 +141,13 @@ export function App() {
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<{
+    version: string;
+    body: string;
+    install: () => Promise<void>;
+  } | null>(null);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [flows, setFlows] = useState<FlowItem[]>(inTauri ? [] : DEMO_FLOWS);
   const [rules, setRules] = useState<FirewallRule[]>(inTauri ? [] : DEMO_RULES);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
@@ -235,6 +250,7 @@ export function App() {
       flows.filter(
         (f) =>
           !dismissedIds.has(f.id) &&
+          !f.processName.startsWith("<pid:") &&
           (f.decisionSource === "cache_miss_prompt" || f.riskScore >= 35)
       ),
     [flows, dismissedIds]
@@ -291,29 +307,68 @@ export function App() {
     void setAutostart(enabled).then(setAutostartEnabled);
   };
 
-  const handleCheckUpdate = async () => {
-    if (!inTauri) {
-      setUpdateMsg("Disponible dans l’application desktop installée.");
-      return;
-    }
-    setCheckingUpdate(true);
-    setUpdateMsg(null);
-    try {
-      const { check } = await import("@tauri-apps/plugin-updater");
-      const update = await check();
-      if (update) {
-        setUpdateMsg(`Mise à jour ${update.version} disponible — téléchargement…`);
-        await update.downloadAndInstall();
-        setUpdateMsg(`Mise à jour ${update.version} installée. Redémarrez LucidWall.`);
-      } else {
-        setUpdateMsg("Vous êtes déjà sur la dernière version.");
+  const runUpdateCheck = useCallback(
+    async (manual: boolean) => {
+      if (!inTauri) {
+        if (manual) setUpdateMsg("Disponible dans l’application desktop installée.");
+        return;
       }
+      if (manual) {
+        setCheckingUpdate(true);
+        setUpdateMsg(null);
+      }
+      try {
+        const { check } = await import("@tauri-apps/plugin-updater");
+        const update = await check();
+        if (update) {
+          setAvailableUpdate({
+            version: update.version,
+            body:
+              update.body?.trim() ||
+              "Une nouvelle version de LucidWall est prête à être installée.",
+            install: () => update.downloadAndInstall(),
+          });
+          setUpdateDialogOpen(true);
+          if (manual) setUpdateMsg(`Mise à jour ${update.version} disponible.`);
+        } else if (manual) {
+          setUpdateMsg("Vous êtes déjà sur la dernière version.");
+        }
+      } catch (err) {
+        if (manual) {
+          setUpdateMsg(
+            err instanceof Error ? err.message : "Impossible de vérifier les mises à jour."
+          );
+        }
+      } finally {
+        if (manual) setCheckingUpdate(false);
+      }
+    },
+    [inTauri]
+  );
+
+  // Vérification automatique discrète au lancement (Tauri uniquement)
+  useEffect(() => {
+    if (!inTauri) return;
+    const t = window.setTimeout(() => void runUpdateCheck(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [inTauri, runUpdateCheck]);
+
+  const handleCheckUpdate = () => void runUpdateCheck(true);
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate) return;
+    setInstallingUpdate(true);
+    try {
+      await availableUpdate.install();
+      setUpdateMsg(`Mise à jour ${availableUpdate.version} installée. Redémarrez LucidWall.`);
+      setUpdateDialogOpen(false);
     } catch (err) {
       setUpdateMsg(
-        err instanceof Error ? err.message : "Impossible de vérifier les mises à jour."
+        err instanceof Error ? err.message : "Échec de l’installation de la mise à jour."
       );
+      setUpdateDialogOpen(false);
     } finally {
-      setCheckingUpdate(false);
+      setInstallingUpdate(false);
     }
   };
 
@@ -492,12 +547,7 @@ export function App() {
               {page === "settings" && "Contrôles de secours et état du moteur local."}
             </p>
           </div>
-          {inTauri ? (
-            <span className="env-chip">
-              <span className={`status-dot ${connected ? "online" : ""}`} />
-              {connected ? "Daemon en direct" : "Daemon non détecté"}
-            </span>
-          ) : (
+          {!inTauri && (
             <Select
               className="env-select-wrap"
               size="sm"
@@ -727,7 +777,7 @@ export function App() {
               <input
                 type="search"
                 className="search-input"
-                placeholder="Rechercher une app, un domaine, une IP ou un SHA-256…"
+                placeholder="Rechercher une app, IP ou domaine…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -980,6 +1030,33 @@ export function App() {
           </section>
         )}
       </main>
+
+      <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
+        <DialogContent size="sm">
+          <DialogHeader>
+            <DialogTitle>Mise à jour {availableUpdate?.version} disponible</DialogTitle>
+            <DialogDescription>{availableUpdate?.body}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={installingUpdate}
+              onClick={() => setUpdateDialogOpen(false)}
+            >
+              Plus tard
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={installingUpdate}
+              onClick={() => void handleInstallUpdate()}
+            >
+              {installingUpdate ? "Installation…" : "Mettre à jour"}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -14,6 +14,30 @@ const PIPE_PATH: &str = r"\\.\pipe\lucidwall-ipc";
 struct IconCache(Mutex<HashMap<String, Option<String>>>);
 struct DaemonChild(Mutex<Option<Child>>);
 
+const ICON_AUDIT_PNG: &[u8] = include_bytes!("../icons/icon-audit.png");
+const ICON_INTERACTIVE_PNG: &[u8] = include_bytes!("../icons/icon-interactive.png");
+const ICON_BYPASS_PNG: &[u8] = include_bytes!("../icons/icon-bypass.png");
+
+fn apply_mode_icon(app: &tauri::AppHandle, mode: &str) {
+    use tauri::image::Image;
+    use tauri::Manager;
+
+    let bytes = match mode {
+        "interactive" => ICON_INTERACTIVE_PNG,
+        "bypass" => ICON_BYPASS_PNG,
+        _ => ICON_AUDIT_PNG,
+    };
+
+    if let Ok(img) = Image::from_bytes(bytes) {
+        if let Some(tray) = app.tray_by_id("main-tray") {
+            let _ = tray.set_icon(Some(img.clone()));
+        }
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_icon(img);
+        }
+    }
+}
+
 #[cfg(windows)]
 fn spawn_bundled_daemon() -> Option<Child> {
     use std::os::windows::process::CommandExt;
@@ -64,7 +88,8 @@ fn lw_get_status() -> Result<Value, String> {
 }
 
 #[tauri::command]
-fn lw_set_mode(mode: String, reason: String) -> Result<Value, String> {
+fn lw_set_mode(app: tauri::AppHandle, mode: String, reason: String) -> Result<Value, String> {
+    apply_mode_icon(&app, &mode);
     send_ipc(json!({ "type": "set_mode", "mode": mode, "reason": reason }))
 }
 
@@ -334,7 +359,7 @@ fn main() {
                 ],
             )?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
                 .tooltip("LucidWall — Pare-feu applicatif")
                 .show_menu_on_left_click(false)
@@ -347,6 +372,7 @@ fn main() {
                         }
                     }
                     "mode_audit" => {
+                        apply_mode_icon(app, "audit");
                         let _ = send_ipc(json!({
                             "type": "set_mode",
                             "mode": "audit",
@@ -354,6 +380,7 @@ fn main() {
                         }));
                     }
                     "mode_interactive" => {
+                        apply_mode_icon(app, "interactive");
                         let _ = send_ipc(json!({
                             "type": "set_mode",
                             "mode": "interactive",
@@ -361,6 +388,7 @@ fn main() {
                         }));
                     }
                     "mode_bypass" => {
+                        apply_mode_icon(app, "bypass");
                         let _ = send_ipc(json!({
                             "type": "set_mode",
                             "mode": "bypass",

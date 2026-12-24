@@ -10,7 +10,15 @@ import {
 } from "./ipcClient";
 import type { FlowItem } from "./types";
 
-function PopupAppIcon({ path, name }: { path?: string; name: string }) {
+function PopupAppIcon({
+  path,
+  name,
+  risky,
+}: {
+  path?: string;
+  name: string;
+  risky: boolean;
+}) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     if (!path || !isTauriRuntime() || path.startsWith("<")) return;
@@ -24,7 +32,7 @@ function PopupAppIcon({ path, name }: { path?: string; name: string }) {
   }, [path]);
 
   return (
-    <div className="app-avatar risky">
+    <div className={`app-avatar ${risky ? "risky" : ""}`}>
       {src ? (
         <img src={src} alt={name} />
       ) : (
@@ -60,6 +68,8 @@ export function AlertPopup() {
   useEffect(() => {
     document.body.style.background = "transparent";
     document.documentElement.style.background = "transparent";
+    const root = document.getElementById("root");
+    if (root) root.style.background = "transparent";
     if (!inTauri) return;
 
     const poll = async () => {
@@ -139,7 +149,11 @@ export function AlertPopup() {
         </div>
 
         <div className="popup-body">
-          <PopupAppIcon path={current.imagePath} name={current.processName} />
+          <PopupAppIcon
+            path={current.imagePath}
+            name={current.processName}
+            risky={current.riskScore >= 70}
+          />
           <div style={{ minWidth: 0 }}>
             <div className="app-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span>{current.processName}</span>
