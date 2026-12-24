@@ -226,3 +226,10 @@ export async function openMainWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
   await tauriInvoke("lw_open_main");
 }
+
+export async function enableWfpService(): Promise<string> {
+  if (!isTauriRuntime()) {
+    return "Disponible dans l’application desktop installée.";
+  }
+  return tauriInvoke<string>("lw_enable_wfp_service");
+}

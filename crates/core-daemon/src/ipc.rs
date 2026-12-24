@@ -71,6 +71,17 @@ impl DaemonState {
                 if let Err(err) = self.adapter.lock().expect("adapter poisoned").set_mode(mode) {
                     warn!(%err, "Erreur mise à jour mode sur WFP adapter");
                 }
+                // Lorsque l'on passe en mode Interactive, synchroniser toutes les règles actives dans WFP.
+                if mode == shared_types::FirewallMode::Interactive {
+                    if let Ok(rules) = self.store.load_active_rules(Utc::now()) {
+                        let mut adapter = self.adapter.lock().expect("adapter poisoned");
+                        for rule in &rules {
+                            if let Err(err) = adapter.apply_rule(rule, None) {
+                                warn!(%err, rule_id = %rule.id, "Erreur sync règle WFP");
+                            }
+                        }
+                    }
+                }
                 info!(?mode, %reason, "Mode pare-feu mis à jour et persisté via IPC");
                 IpcResponse::Ack {
                     ok: true,

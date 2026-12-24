@@ -14,6 +14,7 @@ import { DEMO_FLOWS, DEMO_RULES, DEMO_STATUS } from "./demoData";
 import { PageScrollbar } from "./PageScrollbar";
 import {
   deleteDaemonRule,
+  enableWfpService,
   fetchAppIcon,
   fetchAutostart,
   fetchDaemonFlows,
@@ -148,6 +149,7 @@ export function App() {
   } | null>(null);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [wfpMsg, setWfpMsg] = useState<string | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>(inTauri ? [] : DEMO_FLOWS);
   const [rules, setRules] = useState<FirewallRule[]>(inTauri ? [] : DEMO_RULES);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
@@ -955,6 +957,29 @@ export function App() {
         {/* ========== SETTINGS ========== */}
         {page === "settings" && (
           <section className="settings-grid">
+            <div className="glass-card setting-card">
+              <div>
+                <h3>Protection réelle WFP (Service Admin)</h3>
+                <p>
+                  {wfpMsg ??
+                    "Installe core-daemon en Service Windows (LocalSystem + --wfp) pour activer le blocage réseau réel et identifier tous les processus système protégés."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  void enableWfpService()
+                    .then((m) => setWfpMsg(m))
+                    .catch((e) =>
+                      setWfpMsg(e instanceof Error ? e.message : "Échec de l’activation WFP.")
+                    );
+                }}
+              >
+                Activer WFP
+              </button>
+            </div>
+
             <div className="glass-card setting-card">
               <div>
                 <h3>Lancement au démarrage de Windows</h3>

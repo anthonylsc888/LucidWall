@@ -528,7 +528,24 @@ impl PacketFilterAdapter for WfpUserModeAdapter {
         if !self.initialized {
             return Err(AdapterError::NotInitialized);
         }
+        let prev = self.mode;
         self.mode = Some(mode);
+
+        // Si on quitte le mode Interactive vers Audit ou Bypass, retirer immédiatement
+        // tous les filtres de règles actifs pour un Kill-Switch instantané.
+        #[cfg(windows)]
+        if prev == Some(FirewallMode::Interactive) && mode != FirewallMode::Interactive {
+            for lease in &mut self.active_leases {
+                if lease.filter_id != 0 && !self.engine_handle.is_null() {
+                    unsafe {
+                        win_wfp::delete_filter(self.engine_handle, lease.filter_id);
+                    }
+                    lease.filter_id = 0;
+                }
+            }
+            info!(?mode, "Filtres WFP de règles retirés (Kill-Switch / Audit)");
+        }
+
         info!(?mode, "WfpUserModeAdapter mode mis à jour");
         Ok(())
     }

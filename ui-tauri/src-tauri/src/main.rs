@@ -54,9 +54,66 @@ fn spawn_bundled_daemon() -> Option<Child> {
 
     let bin = candidates.iter().find(|p| p.exists())?;
     Command::new(bin)
+        .arg("--wfp")
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .ok()
+}
+
+#[tauri::command]
+fn lw_enable_wfp_service() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let exe_dir = std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .parent()
+            .ok_or("Impossible de trouver le dossier de l'app")?
+            .to_path_buf();
+
+        let daemon_bin = [
+            exe_dir.join("core-daemon.exe"),
+            exe_dir.join("core-daemon-x86_64-pc-windows-msvc.exe"),
+            exe_dir.join("../../../target/release/core-daemon.exe"),
+            exe_dir.join("../../../target/debug/core-daemon.exe"),
+        ]
+        .into_iter()
+        .find(|p| p.exists())
+        .ok_or("core-daemon.exe introuvable")?;
+
+        let script = [
+            exe_dir.join("install-service.ps1"),
+            exe_dir.join("../../../scripts/install-service.ps1"),
+        ]
+        .into_iter()
+        .find(|p| p.exists())
+        .ok_or("install-service.ps1 introuvable")?;
+
+        let ps_cmd = format!(
+            "Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File \"{}\" -BinaryPath \"{}\"'",
+            script.to_string_lossy(),
+            daemon_bin.to_string_lossy()
+        );
+
+        let status = Command::new("powershell")
+            .args(["-NoProfile", "-Command", &ps_cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| e.to_string())?;
+
+        if status.success() {
+            Ok("Demande d’élévation envoyée. Le service Windows LucidWallDaemon (--wfp) va démarrer.".to_string())
+        } else {
+            Err("Élévation annulée ou refusée.".to_string())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Disponible uniquement sous Windows".to_string())
+    }
 }
 
 #[cfg(not(windows))]
@@ -448,7 +505,8 @@ fn main() {
             lw_set_autostart,
             lw_show_alert_popup,
             lw_hide_alert_popup,
-            lw_open_main
+            lw_open_main,
+            lw_enable_wfp_service
         ])
         .run(tauri::generate_context!())
         .expect("error while running LucidWall Tauri UI");

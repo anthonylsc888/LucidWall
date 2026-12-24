@@ -36,9 +36,9 @@ if (-not $BinaryPath) {
     }
 }
 
-Write-Host "[LucidWall] Installation de $ServiceName -> $BinaryPath" -ForegroundColor Cyan
-sc.exe create $ServiceName binPath= "`"$BinaryPath`" --mode audit" start= auto DisplayName= "LucidWall Firewall Daemon" | Out-Null
-sc.exe description $ServiceName "Moteur de pare-feu applicatif interactif LucidWall." | Out-Null
+Write-Host "[LucidWall] Installation de $ServiceName -> $BinaryPath (--wfp)" -ForegroundColor Cyan
+sc.exe create $ServiceName binPath= "`"$BinaryPath`" --wfp" start= auto DisplayName= "LucidWall Firewall Daemon" | Out-Null
+sc.exe description $ServiceName "Moteur de pare-feu applicatif interactif LucidWall (WFP dynamique)." | Out-Null
 sc.exe failure $ServiceName reset= 60 actions= restart/3000/restart/5000/"" | Out-Null
 sc.exe start $ServiceName | Out-Null
-Write-Host "[LucidWall] Service installé et démarré (LocalSystem, récupération auto active)." -ForegroundColor Green
+Write-Host "[LucidWall] Service installé et démarré (LocalSystem + WFP dynamique, récupération auto active)." -ForegroundColor Green
