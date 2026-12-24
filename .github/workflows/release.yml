@@ -23,6 +23,13 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            ui-tauri/src-tauri
+
       - name: Install UI dependencies
         working-directory: ui-tauri
         run: npm ci
