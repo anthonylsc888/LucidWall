@@ -1,0 +1,51 @@
+name: Release LucidWall
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install UI dependencies
+        working-directory: ui-tauri
+        run: npm ci
+
+      - name: Build core-daemon (release)
+        run: cargo build --release -p core-daemon
+
+      - name: Copy core-daemon sidecar for Tauri
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "ui-tauri/src-tauri/binaries" | Out-Null
+          Copy-Item "target/release/core-daemon.exe" "ui-tauri/src-tauri/binaries/core-daemon-x86_64-pc-windows-msvc.exe" -Force
+
+      - name: Build, sign and publish LucidWall release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: ui-tauri
+          tagName: v__VERSION__
+          releaseName: "LucidWall v__VERSION__"
+          releaseBody: "Mise à jour de LucidWall."
+          releaseDraft: false
+          prerelease: false

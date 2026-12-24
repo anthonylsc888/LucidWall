@@ -1,0 +1,24 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / Vite / Tauri
+node_modules/
+ui-tauri/dist/
+ui-tauri/src-tauri/target/
+ui-tauri/src-tauri/binaries/
+*.local
+
+# Runtime state, DB & logs
+*.db
+*.db-wal
+*.db-shm
+*.log
+logs/
+data/
+
+# IDE & OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
