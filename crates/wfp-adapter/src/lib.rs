@@ -347,6 +347,12 @@ mod win_wfp {
             });
         }
 
+        if conditions.is_empty() {
+            // Sécurité critique : ne jamais installer un filtre WFP sans aucune condition
+            // (un filtre vide matcherait TOUT le trafic de la machine).
+            return Ok(0);
+        }
+
         let mut filter: FWPM_FILTER0 = std::mem::zeroed();
         filter.displayData.name = name.as_mut_ptr();
         filter.layerKey = layer_key;

@@ -213,14 +213,19 @@ export function App() {
         }
 
         const fKey = liveFlows
-          .map((f) => `${f.id}:${f.burstCount}:${f.action}:${f.domain ?? ""}`)
+          .map(
+            (f) =>
+              `${f.id}:${f.burstCount}:${f.action}:${f.decisionSource}:${f.riskScore}:${f.domain ?? ""}`
+          )
           .join(",");
         if (fKey !== lastSnapshotRef.current.flows) {
           lastSnapshotRef.current.flows = fKey;
           setFlows(liveFlows);
         }
 
-        const rKey = liveRules.map((r) => `${r.id}:${r.action}:${r.scope}`).join(",");
+        const rKey = liveRules
+          .map((r) => `${r.id}:${r.action}:${r.scope}:${r.target}`)
+          .join(",");
         if (rKey !== lastSnapshotRef.current.rules) {
           lastSnapshotRef.current.rules = rKey;
           setRules(liveRules);
@@ -253,10 +258,24 @@ export function App() {
         (f) =>
           !dismissedIds.has(f.id) &&
           !f.processName.startsWith("<pid:") &&
+          f.decisionSource !== "explicit_allow" &&
+          f.decisionSource !== "origin_allow" &&
+          f.decisionSource !== "strict_os_allow" &&
+          f.decisionSource !== "loopback_self_exclude" &&
           (f.decisionSource === "cache_miss_prompt" || f.riskScore >= 35)
       ),
     [flows, dismissedIds]
   );
+
+  const pathBySha = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of flows) {
+      if (f.sha256 && f.sha256 !== "unknown" && !f.imagePath.startsWith("<")) {
+        map.set(f.sha256, f.imagePath);
+      }
+    }
+    return map;
+  }, [flows]);
 
   const alertedIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -408,15 +427,21 @@ export function App() {
     ]);
 
     setFlows((prev) =>
-      prev.map((f) =>
-        f.id === flow.id
-          ? {
-              ...f,
-              action,
-              decisionSource: scope === "origin" ? "origin_allow" : `explicit_${action}`,
-            }
-          : f
-      )
+      prev.map((f) => {
+        const matches =
+          scope === "origin"
+            ? f.sha256 === flow.sha256
+            : f.id === flow.id ||
+              (f.sha256 === flow.sha256 &&
+                f.destinationIp === flow.destinationIp &&
+                f.port === flow.port);
+        if (!matches) return f;
+        return {
+          ...f,
+          action,
+          decisionSource: scope === "origin" ? "origin_allow" : `explicit_${action}`,
+        };
+      })
     );
 
     if (inTauri) {
@@ -918,7 +943,7 @@ export function App() {
                   <div className="list-row" key={r.id}>
                     <div className="decision-top">
                       <div className="app-identity">
-                        <AppIcon name={r.processName} />
+                        <AppIcon path={pathBySha.get(r.sha256)} name={r.processName} />
                         <div>
                           <div className="app-title">
                             {r.processName}{" "}

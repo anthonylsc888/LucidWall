@@ -76,7 +76,13 @@ export function AlertPopup() {
       try {
         const flows = await fetchDaemonFlows(50);
         const pending = flows.filter(
-          (f) => f.decisionSource === "cache_miss_prompt" || f.riskScore >= 35
+          (f) =>
+            !f.processName.startsWith("<pid:") &&
+            f.decisionSource !== "explicit_allow" &&
+            f.decisionSource !== "origin_allow" &&
+            f.decisionSource !== "strict_os_allow" &&
+            f.decisionSource !== "loopback_self_exclude" &&
+            (f.decisionSource === "cache_miss_prompt" || f.riskScore >= 35)
         );
         setAlerts(pending);
       } catch {

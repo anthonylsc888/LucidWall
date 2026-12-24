@@ -82,6 +82,14 @@ impl RulesStore {
 
             CREATE INDEX IF NOT EXISTS idx_rules_sha256 ON rules(sha256);
             CREATE INDEX IF NOT EXISTS idx_rules_expires_at ON rules(expires_at);
+
+            -- Nettoyage automatique des éventuels doublons existants (garde la règle la plus récente).
+            DELETE FROM rules
+            WHERE rowid NOT IN (
+                SELECT MAX(rowid)
+                FROM rules
+                GROUP BY sha256, scope, LOWER(target), COALESCE(port, 0), protocol
+            );
             ",
         )?;
         Ok(())
@@ -149,6 +157,34 @@ impl RulesStore {
 
     pub fn upsert_rule(&self, rule: &FirewallRule) -> Result<(), StoreError> {
         let conn = self.conn.lock().expect("rules store mutex poisoned");
+        // Évite les règles en doublon sur la même clé logique (sha256, scope, target, port, proto).
+        conn.execute(
+            "
+            DELETE FROM rules
+            WHERE id != ?1
+              AND sha256 = ?2
+              AND scope = ?3
+              AND LOWER(target) = LOWER(?4)
+              AND COALESCE(port, 0) = COALESCE(?5, 0)
+              AND protocol = ?6
+            ",
+            params![
+                rule.id.to_string(),
+                rule.sha256,
+                scope_to_str(rule.scope),
+                rule.target,
+                rule.port.map(|p| p as i64),
+                proto_to_str(rule.protocol),
+            ],
+        )?;
+        // Si l'utilisateur clique "Toute l'app" (Origin Allow), supprime les anciens Deny
+        // pour ce même binaire afin que la nouvelle décision l'emporte vraiment.
+        if rule.scope == RuleScope::Origin && rule.action == RuleAction::Allow {
+            conn.execute(
+                "DELETE FROM rules WHERE id != ?1 AND sha256 = ?2 AND action = 'deny'",
+                params![rule.id.to_string(), rule.sha256],
+            )?;
+        }
         conn.execute(
             "
             INSERT INTO rules (
@@ -332,6 +368,7 @@ mod tests {
         };
         let expired = FirewallRule {
             id: Uuid::new_v4(),
+            target: "expired.example.com".into(),
             expires_at: Some(now - Duration::seconds(5)),
             ..active.clone()
         };
