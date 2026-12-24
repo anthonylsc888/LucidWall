@@ -1,6 +1,18 @@
 # LucidWall
 
-Pare-feu applicatif interactif en mode **default-deny** pour Windows.
+Pare-feu applicatif interactif en mode **default-deny** pour Windows, conçu pour être **simple à comprendre**, **rapide** et **sûr**.
+
+Construit en **Rust** (daemon + WFP User-Mode) et **Tauri v2 + React + TypeScript** (interface inspirée de **LucidUI**).
+
+## Fonctionnalités
+
+- **Séparation Fast-Path / Slow-Path** : décisions en RAM (`~2–3 µs`) sans accès disque, réseau ni blocage UI.
+- **Ordre de priorité déterministe** : Deny explicite → Allow explicite → Allow origine (`*`) → Allow OS strict → Prompt / Fail-Closed (ou Fail-Open en mode `Observer` / `Pause`).
+- **Identité & signatures Windows** : `QueryFullProcessImageNameW`, cache `SHA-256`, vérification `WinVerifyTrust`, détection des exécutables `first-seen`.
+- **WFP User-Mode dynamique** : session `FWPM_SESSION_FLAG_DYNAMIC` (IPv4 & IPv6), sublayer dédié, anti-loopback et auto-exclusion du daemon (`FWPM_CONDITION_ALE_APP_ID`).
+- **Persistance & intégrité** : SQLite en mode **WAL** + manifeste local `rules.db.sha256` vérifié au démarrage.
+- **Sécurité IPC** : Named Pipe `\\.\pipe\lucidwall-ipc` protégé par DACL stricte (`SYSTEM`, `Administrators`, propriétaire).
+- **App desktop complète** : System Tray (arrière-plan), instance unique, popup d'alerte custom, icônes réelles `.exe`, mode & démarrage Windows persistants, **auto-updater** signé Ed25519 via GitHub Releases.
 
 ## Architecture (Monorepo)
 
@@ -9,47 +21,47 @@ LucidWall/
 ├── Cargo.toml                  # Workspace Rust
 ├── crates/
 │   ├── shared-types/           # Schéma de règles, IPC, modes, priorité déterministe
-│   ├── wfp-adapter/            # Abstraction filtrage WFP (mock dev + squelette user-mode)
-│   └── core-daemon/            # Fast-Path RAM, garde-fous anti-casse, Kill-Switch, IPC
-├── ui-tauri/                   # Interface React + Vite + TypeScript (prête pour Tauri v2)
-│   └── src-tauri/              # Configuration Tauri v2
-└── scripts/
-    └── kill-switch.ps1         # Bascule d'urgence en mode Audit / Bypass
+│   ├── wfp-adapter/            # Adaptateur filtrage WFP (mock dev + user-mode dynamique)
+│   └── core-daemon/            # Fast-Path RAM, SQLite WAL, identité, DNS, IPC, observateur
+├── ui-tauri/                   # Interface React + Vite + TypeScript + Tauri v2
+│   └── src-tauri/              # Pont IPC, Tray, Single-Instance, Popup, Updater
+└── scripts/                    # start-dev.bat, start-ui.bat, kill-switch.ps1, release.bat…
 ```
 
-## Garde-fous obligatoires (Étape 0)
+## Développement
 
-- **Séparation Fast-Path / Slow-Path** : lookup RAM uniquement sur `(sha256, target, port, proto)` puis `(sha256, *)`. Zéro appel disque, réseau ou UI sur le chemin critique.
-- **Ordre de priorité déterministe** :
-  1. Deny explicite `(sha256, destination)`
-  2. Allow explicite `(sha256, destination)`
-  3. Allow origine `(sha256, *)`
-  4. Allow OS strict (binaire critique vérifié + chemin système protégé)
-  5. Prompt / Fail-Closed (ou Fail-Open explicite en mode `Audit` / `Bypass`)
-- **Fail-safe de démarrage** : le service démarre en `Audit` tant que le cache de règles, la base SQLite WAL et l'IPC ne sont pas prêts.
-- **Anti-boucle** : exclusion explicite du daemon et de la boucle locale (`127.0.0.1`, `::1`).
-- **Kill-Switch** : bascule immédiate via `scripts/kill-switch.ps1 -Mode bypass` ou `-Mode audit`.
+### Prérequis
+- **Node.js** 20+
+- **Rust** (`rustup`)
 
-## Prérequis de développement
-
-- **Node.js** 20+ (installé : v24.18.0)
-- **Rust** (`rustup`) — à installer pour compiler le workspace Rust et Tauri v2 :
-  ```powershell
-  winget install Rustlang.Rustup
-  ```
-
-## Commandes rapides
-
+### Lancer en dev
 ```powershell
-# Interface UI (mode dev navigateur avec données simulées)
+# Lancer le daemon (mode Observer, sans filtre WFP actif) + interface Tauri
+.\scripts\start-ui.bat
+
+# Ou uniquement l'interface dans le navigateur (avec sélecteur Démo / Réel)
 cd ui-tauri
 npm install
 npm run dev
 
-# Build / tests Rust (après installation de rustup)
+# Tests Rust
 cargo test --workspace
-cargo run -p core-daemon -- --mode audit
-
-# Kill-Switch d'urgence
-./scripts/kill-switch.ps1 -Mode bypass
 ```
+
+### Scripts utiles
+- `scripts\kill-switch.ps1 -Mode bypass` : bascule d'urgence en mode Pause.
+- `scripts\query-ipc.ps1 -Command status|flows|rules` : interroger le daemon en live.
+- `scripts\install-service.ps1` : installer `core-daemon` en Service Windows (`LocalSystem`).
+- `scripts\uninstall-rollback.ps1` : arrêt propre et rollback réseau.
+- `scripts\build-release.ps1` : compiler la release standalone + installeur NSIS.
+- `scripts\release.bat` : publier une nouvelle version via GitHub Actions.
+
+## Auteur
+
+Créé par **AnthonyLSC** ([anthonylsc888](https://github.com/anthonylsc888) · [anthonylsc.fr](https://anthonylsc.fr)).
+
+## Licence
+
+Ce projet est distribué sous licence **MIT** — voir le fichier [LICENSE](LICENSE).
+
+Vous êtes libre d'utiliser, modifier et redistribuer ce logiciel, à condition de conserver la mention de copyright et d'attribution de l'auteur (**AnthonyLSC / anthonylsc888**).
