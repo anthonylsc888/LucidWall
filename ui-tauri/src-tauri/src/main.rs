@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+use std::process::Child;
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
@@ -11,6 +12,33 @@ use serde_json::{json, Value};
 const PIPE_PATH: &str = r"\\.\pipe\lucidwall-ipc";
 
 struct IconCache(Mutex<HashMap<String, Option<String>>>);
+struct DaemonChild(Mutex<Option<Child>>);
+
+#[cfg(windows)]
+fn spawn_bundled_daemon() -> Option<Child> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let candidates = [
+        exe_dir.join("core-daemon.exe"),
+        exe_dir.join("core-daemon-x86_64-pc-windows-msvc.exe"),
+        exe_dir.join("../../../target/release/core-daemon.exe"),
+        exe_dir.join("../../../target/debug/core-daemon.exe"),
+    ];
+
+    let bin = candidates.iter().find(|p| p.exists())?;
+    Command::new(bin)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()
+}
+
+#[cfg(not(windows))]
+fn spawn_bundled_daemon() -> Option<Child> {
+    None
+}
 
 fn send_ipc(payload: Value) -> Result<Value, String> {
     let mut pipe = OpenOptions::new()
@@ -261,7 +289,17 @@ fn main() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(IconCache(Mutex::new(HashMap::new())))
+        .manage(DaemonChild(Mutex::new(None)))
         .setup(|app| {
+            // Zero-setup : si le daemon ne répond pas encore (pas de service Windows actif),
+            // on lance automatiquement core-daemon.exe en arrière-plan (sans fenêtre console).
+            if send_ipc(json!({ "type": "get_status" })).is_err() {
+                if let Some(child) = spawn_bundled_daemon() {
+                    if let Some(state) = app.try_state::<DaemonChild>() {
+                        *state.0.lock().expect("daemon child lock poisoned") = Some(child);
+                    }
+                }
+            }
             let open_i = MenuItem::with_id(app, "open", "Ouvrir LucidWall", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let mode_audit =
@@ -330,6 +368,14 @@ fn main() {
                         }));
                     }
                     "quit" => {
+                        if let Some(state) = app.try_state::<DaemonChild>() {
+                            if let Some(mut child) =
+                                state.0.lock().expect("daemon child lock poisoned").take()
+                            {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                            }
+                        }
                         app.exit(0);
                     }
                     _ => {}

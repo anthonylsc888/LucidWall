@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for the LucidWall main window","local":true,"windows":["main"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability for the LucidWall main window","local":true,"windows":["main","alert-popup"],"permissions":["core:default","updater:default"]}}
