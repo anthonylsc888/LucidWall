@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::dns_cache::DnsCache;
 use crate::fast_path::LookupRequest;
-use crate::identity::IdentityResolver;
+use crate::identity::{is_lucidwall_binary, IdentityResolver};
 use crate::ipc::DaemonState;
 
 #[derive(Debug, Clone)]
@@ -35,8 +35,13 @@ pub fn assess_risk(
     is_protected_system_path: bool,
     is_first_seen: bool,
 ) -> RiskAssessment {
-    // Allowlist OS stricte : les binaires Windows System32/SysWOW64 signés ne déclenchent
-    // pas de faux positifs "À vérifier".
+    // Allowlist OS stricte & auto-exclusion LucidWall : pas de faux positifs.
+    if is_lucidwall_binary(image_path) {
+        return RiskAssessment {
+            score: 0,
+            reasons: vec!["Processus interne LucidWall".to_string()],
+        };
+    }
     if is_protected_system_path && matches!(signature, SignatureStatus::Verified { .. }) {
         return RiskAssessment {
             score: 0,
@@ -136,13 +141,16 @@ pub async fn run_tcp_observer(state: Arc<DaemonState>, poll_interval: Duration) 
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| image_path.clone());
 
+            let is_os_or_self = is_lucidwall_binary(&image_path)
+                || (is_protected && matches!(signature, SignatureStatus::Verified { .. }));
+
             let decision = state.engine.evaluate(&LookupRequest {
                 pid: sample.pid,
                 sha256: &sha256,
                 target: &sample.remote_ip,
                 port: sample.remote_port,
                 protocol: TransportProtocol::Tcp,
-                is_strict_os_binary: is_protected && matches!(signature, SignatureStatus::Verified { .. }),
+                is_strict_os_binary: is_os_or_self,
             });
 
             let now_utc = Utc::now();

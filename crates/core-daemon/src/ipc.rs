@@ -83,6 +83,7 @@ impl DaemonState {
                     }
                 }
                 info!(?mode, %reason, "Mode pare-feu mis à jour et persisté via IPC");
+                self.re_evaluate_stored_flows();
                 IpcResponse::Ack {
                     ok: true,
                     message: format!("mode={mode:?}"),
@@ -159,10 +160,35 @@ impl DaemonState {
         match self.store.load_active_rules(Utc::now()) {
             Ok(rules) => {
                 self.engine.replace_rules(&rules, HashSet::new());
+                self.re_evaluate_stored_flows();
             }
             Err(err) => {
                 error!(%err, "Impossible de recharger les règles dans le Fast-Path");
             }
+        }
+    }
+
+    /// Ré-évalue les flux déjà enregistrés après un changement de règle ou de mode
+    /// afin que l'UI ne repasse jamais temporairement d'« Autorisée » à « Bloquée ».
+    pub fn re_evaluate_stored_flows(&self) {
+        use crate::fast_path::LookupRequest;
+        use crate::identity::{is_lucidwall_binary, is_protected_system_path};
+        use shared_types::SignatureStatus;
+
+        let mut ring = self.flows.lock().expect("flows ring poisoned");
+        for flow in ring.iter_mut() {
+            let is_strict_os = is_lucidwall_binary(&flow.image_path)
+                || (is_protected_system_path(&flow.image_path)
+                    && matches!(flow.signature, SignatureStatus::Verified { .. }));
+
+            flow.decision = self.engine.evaluate(&LookupRequest {
+                pid: flow.pid,
+                sha256: &flow.sha256,
+                target: &flow.destination_ip,
+                port: flow.port,
+                protocol: flow.protocol,
+                is_strict_os_binary: is_strict_os,
+            });
         }
     }
 }

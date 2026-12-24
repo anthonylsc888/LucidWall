@@ -214,8 +214,8 @@ impl FastPathEngine {
             }
         }
 
-        // 4. Allow OS strict (binaire critique vérifié + chemin système protégé)
-        if req.is_strict_os_binary && snap.strict_os_hashes.contains(req.sha256) {
+        // 4. Allow OS strict (binaire critique vérifié + chemin système protégé) ou auto-exclusion LucidWall.
+        if req.is_strict_os_binary || snap.strict_os_hashes.contains(req.sha256) {
             return make(RuleAction::Allow, DecisionSource::StrictOsAllow, None);
         }
 

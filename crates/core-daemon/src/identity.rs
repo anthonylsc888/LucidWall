@@ -110,7 +110,21 @@ pub fn compute_file_sha256(path: &Path) -> io::Result<String> {
 
 pub fn is_protected_system_path(path: &str) -> bool {
     let normalized = path.replace('/', "\\").to_ascii_lowercase();
-    normalized.contains("\\windows\\system32\\") || normalized.contains("\\windows\\syswow64\\")
+    normalized.contains("\\windows\\system32\\")
+        || normalized.contains("\\windows\\syswow64\\")
+        || normalized.contains("\\windows\\immersivecontrolpanel\\")
+        || normalized.contains("\\windows\\systemapps\\")
+        || normalized.contains("\\windows\\winsxs\\")
+        || normalized.ends_with("\\windows\\explorer.exe")
+}
+
+pub fn is_lucidwall_binary(path: &str) -> bool {
+    let normalized = path.replace('/', "\\").to_ascii_lowercase();
+    normalized.ends_with("\\lucidwall\\core-daemon.exe")
+        || normalized.ends_with("\\lucidwall\\lucidwall-tauri.exe")
+        || normalized.ends_with("\\lucidwall\\lucidwall.exe")
+        || normalized.ends_with("\\core-daemon.exe")
+        || normalized.ends_with("\\lucidwall-tauri.exe")
 }
 
 #[cfg(windows)]
@@ -247,8 +261,27 @@ mod tests {
     fn protected_system_path_detection() {
         assert!(is_protected_system_path(r"C:\Windows\System32\svchost.exe"));
         assert!(is_protected_system_path(r"C:\Windows\SysWOW64\cmd.exe"));
+        assert!(is_protected_system_path(
+            r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe"
+        ));
+        assert!(is_protected_system_path(
+            r"C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchApp.exe"
+        ));
         assert!(!is_protected_system_path(
             r"C:\Users\Anthony\AppData\Local\Temp\updater.exe"
+        ));
+    }
+
+    #[test]
+    fn detects_lucidwall_own_binaries() {
+        assert!(is_lucidwall_binary(
+            r"C:\Users\Anthony\AppData\Local\LucidWall\core-daemon.exe"
+        ));
+        assert!(is_lucidwall_binary(
+            r"C:\Program Files\LucidWall\lucidwall-tauri.exe"
+        ));
+        assert!(!is_lucidwall_binary(
+            r"C:\Users\Anthony\AppData\Local\Temp\malware.exe"
         ));
     }
 
